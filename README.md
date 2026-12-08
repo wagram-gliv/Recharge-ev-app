@@ -25,7 +25,7 @@ Enter a start and a destination. The app:
 
 ## Quick start
 
-No build step, no dependencies — it is a static site using ES modules, so it needs an HTTP server (opening `index.html` from disk will not work).
+No frontend build step or dependencies. The static UI uses ES modules and needs an HTTP server. The search also requires the same-origin routing proxy configured in `deploy/vps/Caddyfile`; a Python server alone only previews the static UI.
 
 ```bash
 python3 -m http.server 4173      # or: npx serve . -l 4173
@@ -34,16 +34,19 @@ python3 -m http.server 4173      # or: npx serve . -l 4173
 
 Test trip pre-filled in the form: `Paris, France` → `Lyon, France`, battery 77 kWh, charge 62 %, 18 kWh/100 km.
 
+Run the routing regression tests with `node --test` (Node.js 22+).
+
 ## Configuration
 
 `src/config.js`:
 
 | Key | Purpose |
 |---|---|
-| `ORS_API_KEY` | OpenRouteService key (free at https://openrouteservice.org) — used for geocoding, routing and the detour matrix |
-| `ORS_BASE_URL` | Defaults to `https://api.openrouteservice.org` |
+| `HEIGIT_API_KEY` | Server-side only. Supply a freshly rotated key on the VPS in the untracked root `.env` or its deployment secret environment. |
+| `ORS_BASE_URL` | Browser proxy prefix `/api/routing` |
+| `GEOCODE_BASE_URL` | Browser proxy prefix `/api/geocoding` |
 
-> The app runs entirely in the browser, so the key is visible to anyone who opens the site. Use a key dedicated to this project and restrict it to your domains in the ORS dashboard. The free quota is ~40–50 requests/min; one search uses ~3 requests plus one per 25 sites.
+Never put the key in frontend code. Caddy forwards only the three required method/path pairs to HeiGIT and inserts the key server-side. Revoke the old key because it was shipped in older browser code.
 
 ## Architecture
 
@@ -81,7 +84,7 @@ A `charge` Docker stack on the VPS (`51.75.143.97`, user `deploy`, files in `dep
 - `deploy.sh` — `git reset --hard origin/main` + `docker compose up -d`.
 - The front Caddy has a `charge.gliv.fr { … reverse_proxy charge-web:80 }` block. DNS is **DNS-only** (no Cloudflare proxy); Caddy issues and renews the Let's Encrypt certificate itself (HTTP-01). If the domain is ever put behind the Cloudflare proxy, the HTTP challenge gets redirected — add `tls internal` (Full mode) or an Origin CA certificate, then `docker exec app-caddy-1 caddy reload --config /etc/caddy/Caddyfile`.
 
-Update after pushing to `main`:
+Before deploying, configure `HEIGIT_API_KEY` in the untracked `.env` in `~/apps/charge` (permissions 0600). From the repository root, Docker Compose reads that file and fails before deployment if the key is missing. For a VPS-only branch, fetch it and fast-forward or check it out after verifying the working tree is clean, then run `docker compose -f deploy/vps/docker-compose.yml up -d`. The script below is for a deliberate deployment from `main` only.
 
 ```bash
 ssh -i ~/.ssh/id_ed25519 deploy@51.75.143.97 ~/apps/charge/deploy/vps/deploy.sh
@@ -92,7 +95,7 @@ ssh -i ~/.ssh/id_ed25519 deploy@51.75.143.97 ~/apps/charge/deploy/vps/deploy.sh
 Static site, auto-deployed from `main`: Framework Preset `Other`, Root Directory `.`, empty Build/Output. `vercel.json` rewrites everything to `index.html`.
 
 - `404: NOT_FOUND` → check `index.html` is at the repo root and Production Branch (Settings → Git) is `main`, then Redeploy without cache.
-- "Clé OpenRouteService manquante" → `ORS_API_KEY` is empty in `src/config.js` on `main`; fix, commit, Redeploy.
+- The VPS-only fix relies on its Caddy proxy. Do not deploy that branch to a static-only mirror.
 
 ## Known limitations
 

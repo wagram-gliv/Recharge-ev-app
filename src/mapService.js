@@ -1,22 +1,26 @@
 import { APP_CONFIG } from './config.js';
 
-const DEFAULT_ORS_BASE = 'https://api.openrouteservice.org';
+const DEFAULT_ORS_BASE = '/api/routing';
+const DEFAULT_GEOCODE_BASE = '/api/geocoding';
 
-function resolveBaseUrl() {
-  const raw = APP_CONFIG.ORS_BASE_URL || window.__APP_CONFIG__?.ORS_BASE_URL || DEFAULT_ORS_BASE;
-  return raw.replace(/\/$/, '');
+function resolveBaseUrl(name, fallback) {
+  const raw = globalThis.__APP_CONFIG__?.[name] || APP_CONFIG[name] || fallback;
+  return raw.replace(/\/+$/, '');
 }
 
-function resolveKey() {
-  return APP_CONFIG.ORS_API_KEY || window.__APP_CONFIG__?.ORS_API_KEY;
+async function fetchMapping(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch {
+    // Safari affiche « Load failed » sans indiquer quel service est indisponible.
+    throw new Error('MAP_NETWORK_ERROR');
+  }
 }
 
 async function geocode(place) {
-  const key = resolveKey();
-  if (!key) throw new Error('NO_ORS_KEY');
-  const base = resolveBaseUrl();
-  const url = `${base}/geocode/search?api_key=${key}&text=${encodeURIComponent(place)}&size=1`;
-  const res = await fetch(url);
+  const base = resolveBaseUrl('GEOCODE_BASE_URL', DEFAULT_GEOCODE_BASE);
+  const params = new URLSearchParams({ text: place, size: '1' });
+  const res = await fetchMapping(`${base}/search?${params}`);
   if (!res.ok) throw new Error(`GEOCODE_ERROR_${res.status}`);
   const data = await res.json();
   if (!data.features?.length) throw new Error('GEOCODE_EMPTY');
@@ -24,12 +28,10 @@ async function geocode(place) {
 }
 
 async function route(startLonLat, endLonLat) {
-  const key = resolveKey();
-  if (!key) throw new Error('NO_ORS_KEY');
-  const base = resolveBaseUrl();
-  const res = await fetch(`${base}/v2/directions/driving-car/geojson`, {
+  const base = resolveBaseUrl('ORS_BASE_URL', DEFAULT_ORS_BASE);
+  const res = await fetchMapping(`${base}/directions/driving-car/geojson`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: key },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ coordinates: [startLonLat, endLonLat] })
   });
   if (!res.ok) throw new Error(`ROUTE_ERROR_${res.status}`);
@@ -48,10 +50,10 @@ const MATRIX_BATCH = 25;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function matrixBatch(base, key, batch) {
-  const response = await fetch(`${base}/v2/matrix/driving-car`, {
+async function matrixBatch(base, batch) {
+  const response = await fetchMapping(`${base}/matrix/driving-car`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: key },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       locations: [...batch.map((c) => c.anchor), ...batch.map((c) => [c.lon, c.lat])],
       sources: batch.map((_, i) => i),
@@ -70,24 +72,22 @@ async function matrixBatch(base, key, batch) {
 
 // Un lot en échec est retenté une fois, puis coupé en deux jusqu'à la paire seule : un point non routable
 // (ou une erreur passagère) ne fait plus perdre les 24 autres sites du lot.
-async function resilientBatch(base, key, batch, attempt = 0) {
+async function resilientBatch(base, batch, attempt = 0) {
   try {
-    return await matrixBatch(base, key, batch);
+    return await matrixBatch(base, batch);
   } catch (error) {
-    if (attempt === 0) { await sleep(1500); return resilientBatch(base, key, batch, 1); }
+    if (attempt === 0) { await sleep(1500); return resilientBatch(base, batch, 1); }
     if (batch.length === 1) { console.warn('Détour non vérifiable pour', batch[0].name, error.message); return [null]; }
     const half = Math.ceil(batch.length / 2);
-    return [...await resilientBatch(base, key, batch.slice(0, half), 1), ...await resilientBatch(base, key, batch.slice(half), 1)];
+    return [...await resilientBatch(base, batch.slice(0, half), 1), ...await resilientBatch(base, batch.slice(half), 1)];
   }
 }
 
 export async function getDrivingDetours(chargers) {
-  const key = resolveKey();
-  const base = resolveBaseUrl();
-  if (!key) throw new Error('NO_ORS_KEY');
+  const base = resolveBaseUrl('ORS_BASE_URL', DEFAULT_ORS_BASE);
   const results = [];
   for (let offset = 0; offset < chargers.length; offset += MATRIX_BATCH) {
-    results.push(...await resilientBatch(base, key, chargers.slice(offset, offset + MATRIX_BATCH)));
+    results.push(...await resilientBatch(base, chargers.slice(offset, offset + MATRIX_BATCH)));
   }
   return results;
 }

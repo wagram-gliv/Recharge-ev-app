@@ -3,16 +3,59 @@
 	root * /srv
 	encode gzip zstd
 
-	# Ne sert que les fichiers de l'application, pas le reste du dépôt (README, deploy/, .git…).
-	@app path / /index.html /styles.css /src/* /vercel.json
-	handle @app {
-		# Les modules JS et la feuille de style peuvent changer à chaque déploiement : pas de cache long.
-		header Cache-Control "no-cache"
-		file_server
+	@geocode {
+		method GET
+		path /api/geocoding/search
 	}
-	handle {
-		rewrite * /index.html
-		header Cache-Control "no-cache"
-		file_server
+	@directions {
+		method POST
+		path /api/routing/directions/driving-car/geojson
+	}
+	@matrix {
+		method POST
+		path /api/routing/matrix/driving-car
+	}
+	@unknownApi path /api /api/*
+	route {
+			handle @geocode {
+				uri query -api_key
+				rewrite * /pelias/v1/search
+				reverse_proxy https://api.heigit.org {
+					header_up Host api.heigit.org
+					header_up Authorization {env.HEIGIT_API_KEY}
+				}
+			}
+			handle @directions {
+				uri query -api_key
+				rewrite * /openrouteservice/v2/directions/driving-car/geojson
+				reverse_proxy https://api.heigit.org {
+					header_up Host api.heigit.org
+					header_up Authorization {env.HEIGIT_API_KEY}
+				}
+			}
+			handle @matrix {
+				uri query -api_key
+				rewrite * /openrouteservice/v2/matrix/driving-car
+				reverse_proxy https://api.heigit.org {
+					header_up Host api.heigit.org
+					header_up Authorization {env.HEIGIT_API_KEY}
+				}
+			}
+		handle @unknownApi {
+			respond 404
+		}
+
+		# Ne sert que les fichiers de l'application, pas le reste du dépôt (README, deploy/, .git…).
+		@app path / /index.html /styles.css /src/* /vercel.json
+		handle @app {
+			# Les modules JS et la feuille de style peuvent changer à chaque déploiement : pas de cache long.
+			header Cache-Control "no-cache"
+			file_server
+		}
+		handle {
+			rewrite * /index.html
+			header Cache-Control "no-cache"
+			file_server
+		}
 	}
 }

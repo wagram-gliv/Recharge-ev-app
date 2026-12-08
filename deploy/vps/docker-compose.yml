@@ -11,6 +11,8 @@ services:
     image: caddy:2-alpine
     container_name: charge-web
     restart: unless-stopped
+    environment:
+      HEIGIT_API_KEY: ${HEIGIT_API_KEY:?Configure the server-side HeiGIT key}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ../..:/srv:ro

@@ -160,7 +160,7 @@ form.addEventListener('submit', async (event) => {
     setMessage(notes.join(' '), warnings.length ? 'warn' : 'info');
     results.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    const text = error.message === 'NO_ORS_KEY' ? 'Clé OpenRouteService manquante dans src/config.js.' : /^(GEOCODE|ROUTE)_/.test(error.message) ? `Itinéraire indisponible (${error.message}). Vérifiez les adresses ou réessayez.` : error.message;
+    const text = error.message === 'MAP_NETWORK_ERROR' ? 'Le service de cartographie est inaccessible. Réessayez dans quelques instants.' : /^(GEOCODE|ROUTE)_/.test(error.message) ? `Itinéraire indisponible (${error.message}). Vérifiez les adresses ou réessayez.` : error.message;
     setMessage(text || 'Une erreur est survenue. Réessayez.', 'error');
   } finally { submit.disabled = false; submit.innerHTML = 'Trouver les bornes <span>↗</span>'; }
 });
